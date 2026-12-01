@@ -1,0 +1,81 @@
+:root {
+  /* Committed Lab Linen & Deep Prussian Slate palette */
+  --bg-ground: #f5f2eb;
+  --bg-surface: #ffffff;
+  --bg-surface-alt: #f0ece3;
+  --bg-surface-hover: #ebe6da;
+
+  /* Committed navigation rail */
+  --rail-bg: #18212b;
+  --rail-surface: #222e3b;
+  --rail-border: #2b3847;
+  --rail-text: #e8edf2;
+  --rail-muted: #98a6b5;
+  --rail-brass: #d4a359;
+
+  /* Text & hierarchy (>= 4.5:1 on light ground/surface) */
+  --ink-primary: #17202a;
+  --ink-secondary: #4a5565;
+  --ink-muted: #647082;
+  --ink-on-accent: #ffffff;
+
+  /* Borders & hairlines (declare elevation once: border OR shadow, never both) */
+  --border-subtle: #e2ddd2;
+  --border-strong: #c9c2b4;
+  --shadow-popover: 0 8px 24px -6px rgba(23, 32, 42, 0.14);
+
+  /* Primary laboratory teal accent (actions, selection, active series) */
+  --accent: #0f6d6e;
+  --accent-hover: #0b5657;
+  --accent-tint: #e4f1f0;
+  --accent-border: #9bcac9;
+
+  /* Semantic states */
+  --ok: #1b6e44;
+  --ok-tint: #e5f3eb;
+  --ok-border: #9fd1b5;
+
+  --warn: #9a5708;
+  --warn-tint: #fbf1df;
+  --warn-border: #e5c38b;
+
+  --err: #b42f26;
+  --err-tint: #fbe9e7;
+  --err-border: #e7a9a4;
+
+  --info: #1f5582;
+  --info-tint: #e6eff7;
+  --info-border: #a6c4de;
+
+  /* Data series palette (distinct, restrained, colorblind-conscious) */
+  --series-harness: #0f6d6e;
+  --series-sandbox: #c06a1b;
+  --series-eval: #5a4ba3;
+  --series-bridge: #4c6478;
+  --series-gpu: #9d3268;
+  --series-model: #245f8c;
+  --series-cleanup: #6b7280;
+
+  /* Typography: fixed rem scale for Operate mode */
+  --font-sans: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --text-xs: 0.75rem;
+  --text-sm: 0.84rem;
+  --text-base: 0.9375rem;
+  --text-md: 1.0625rem;
+  --text-lg: 1.25rem;
+  --text-xl: 1.5rem;
+
+  /* Radii & motion */
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 12px;
+  --radius-pill: 999px;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --dur-fast: 150ms;
+  --dur-base: 220ms;
+
+  --rail-width: 248px;
+}
+

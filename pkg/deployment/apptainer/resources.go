@@ -131,7 +131,7 @@ func (source *ResourceSource) Sample(context.Context) ([]core.ResourceReading, e
 	defer source.mu.Unlock()
 	for index := range readings {
 		reading := &readings[index]
-		reading.Scope, reading.RunID, reading.ObservedAt, reading.MemoryLimitBytes = source.options.Scope, source.options.RunID, observed, limit
+		reading.Scope, reading.RunID, reading.Substrate, reading.ObservedAt, reading.MemoryLimitBytes = source.options.Scope, source.options.RunID, core.ResourceSubstrateApptainerProcPSS, observed, limit
 		// A command's time leaves the live processes before its wrapper's report
 		// is recorded; holding the highest total keeps the counter monotonic.
 		if previous := source.last[reading.RuntimeID]; reading.CPUUsageNanoseconds < previous {

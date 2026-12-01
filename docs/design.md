@@ -222,16 +222,17 @@ of the task's remaining runtimes. Docker rechecks runtime state when stats omit
 their timestamp; malformed stats from a running runtime remain an error. See
 [measurement availability](run-results.md#measurement-availability).
 
-**Known implementation gap:** the first CPU observation establishes a baseline,
-but [`cpuPercent`](../pkg/monitor/recorder.go) returns zero before a rate can be
-computed. GPU rows also serialize zero CPU/memory fields that do not describe
-CPU/memory observations. [`ResourceSample`](../pkg/monitor/artifacts.go) has
-scalar fields without availability markers. Thus a numeric zero alone is not
-proof of measured idle CPU or measured zero memory. Consumers must use component
-identity and sampling context; the schema does not fully express this design
-requirement. Optional GPU gauges do use pointers in
-[`GPUResourceReading`](../pkg/core/types.go). Source-level unsupported status does
-not resolve these separate per-field schema limitations.
+Starting with monitor `schema_version` 6, [`ResourceSample`](../pkg/monitor/artifacts.go)
+uses pointer-backed container CPU and memory fields and carries a `substrate`
+collection-method tag (`docker-cgroup`, `k8s-prometheus`, `apptainer-proc-pss`,
+`nvidia-smi`) on both samples and `ComponentCoverage`:
+- The first CPU observation for each runtime establishes a baseline in
+  [`cpuPercent`](../pkg/monitor/recorder.go) and omits `cpu_percent` instead of
+  fabricating zero, while a genuine measured idle rate serializes as
+  `"cpu_percent": 0`.
+- GPU device rows serialize only [`GPUResourceReading`](../pkg/core/types.go)
+  (whose optional gauges are also pointer-backed) and omit container CPU and
+  memory fields.
 
 Lifecycle and isolation behavior is implemented in
 [`Runner`](../pkg/runner/runner.go), with cancellation, failed-start, blocked

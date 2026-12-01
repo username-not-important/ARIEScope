@@ -198,7 +198,7 @@ func TestRunResourceSourceMeasuresTheBridgeAlone(t *testing.T) {
 	if err != nil || len(readings) != 1 {
 		t.Fatalf("Sample = %+v, %v", readings, err)
 	}
-	want := core.ResourceReading{Scope: "run", RunID: "run-1", Component: "bridge", RuntimeID: "bridge-run-1", RuntimeName: "bridge-run-1",
+	want := core.ResourceReading{Scope: "run", RunID: "run-1", Component: "bridge", Substrate: core.ResourceSubstrateApptainerProcPSS, RuntimeID: "bridge-run-1", RuntimeName: "bridge-run-1",
 		ObservedAt: readings[0].ObservedAt, CPUUsageNanoseconds: 40 * 1e7, MemoryUsageBytes: 7000 * 1024, MemoryLimitBytes: 32000000 * 1024}
 	if readings[0] != want {
 		t.Fatalf("reading = %+v, want %+v", readings[0], want)

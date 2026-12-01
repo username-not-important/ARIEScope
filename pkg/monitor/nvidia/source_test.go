@@ -6,6 +6,8 @@ import (
 	"reflect"
 	"testing"
 	"time"
+
+	"github.com/hyscale-lab/aries/pkg/core"
 )
 
 func TestSourceQueriesSelectedGPUsAndParsesMetrics(t *testing.T) {
@@ -34,9 +36,9 @@ func TestSourceQueriesSelectedGPUsAndParsesMetrics(t *testing.T) {
 	if !reflect.DeepEqual(gotArgs, wantArgs) {
 		t.Fatalf("args = %#v", gotArgs)
 	}
-	if len(readings) != 2 || readings[0].GPU == nil || readings[0].GPU.Index != 0 ||
+	if len(readings) != 2 || readings[0].Substrate != core.ResourceSubstrateNvidiaSMI || readings[0].GPU == nil || readings[0].GPU.Index != 0 ||
 		readings[0].GPU.MemoryUsageBytes != 12288<<20 || readings[0].GPU.PowerWatts == nil ||
-		readings[1].GPU == nil || readings[1].GPU.Index != 2 || readings[1].GPU.UtilizationPercent != nil ||
+		readings[1].Substrate != core.ResourceSubstrateNvidiaSMI || readings[1].GPU == nil || readings[1].GPU.Index != 2 || readings[1].GPU.UtilizationPercent != nil ||
 		!readings[0].ObservedAt.Equal(observed) {
 		t.Fatalf("readings = %#v", readings)
 	}

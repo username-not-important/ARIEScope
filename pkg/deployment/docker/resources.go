@@ -215,7 +215,8 @@ func (source *DockerResourceSource) read(ctx context.Context, runtime resourceRu
 		return core.ResourceReading{}, errResourceRuntimeGone
 	}
 	return core.ResourceReading{
-		Scope: source.scope, RunID: source.runID, TaskID: runtime.taskID, Component: runtime.component, RuntimeID: runtime.id, RuntimeName: runtime.name,
+		Scope: source.scope, RunID: source.runID, TaskID: runtime.taskID, Component: runtime.component,
+		Substrate: core.ResourceSubstrateDockerCgroup, RuntimeID: runtime.id, RuntimeName: runtime.name,
 		ObservedAt: document.Read, CPUUsageNanoseconds: document.CPUStats.CPUUsage.TotalUsage,
 		MemoryUsageBytes: document.MemoryStats.Usage, MemoryLimitBytes: document.MemoryStats.Limit,
 	}, nil

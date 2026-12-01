@@ -186,6 +186,7 @@ func (source *ResourceSource) Sample(ctx context.Context) ([]core.ResourceReadin
 		}
 		readings = append(readings, core.ResourceReading{
 			Scope: source.scope, RunID: source.runID, TaskID: target.taskID, Component: target.component,
+			Substrate: core.ResourceSubstrateK8sPrometheus,
 			// The pod name alone: the monitor uses the runtime ID as a path
 			// component and rejects "/".
 			RuntimeID: name, RuntimeName: name, ObservedAt: observed,

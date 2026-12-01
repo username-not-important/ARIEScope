@@ -142,7 +142,8 @@ func (source *Source) parse(output []byte) ([]core.ResourceReading, error) {
 			return nil, fmt.Errorf("decode NVIDIA GPU record %d temperature: %w", recordIndex, err)
 		}
 		readings = append(readings, core.ResourceReading{
-			TaskID: source.taskID, Component: "gpu", RuntimeID: record[1], RuntimeName: record[2], ObservedAt: observedAt,
+			TaskID: source.taskID, Component: "gpu", Substrate: core.ResourceSubstrateNvidiaSMI,
+			RuntimeID: record[1], RuntimeName: record[2], ObservedAt: observedAt,
 			GPU: &core.GPUResourceReading{
 				Index: index, UUID: record[1], UtilizationPercent: utilization,
 				MemoryUtilizationPercent: memoryUtilization,

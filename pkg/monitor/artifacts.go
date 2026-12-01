@@ -19,13 +19,12 @@ import (
 const (
 	artifactDirectoryMode = 0o700
 	artifactFileMode      = 0o600
-	// Version 5 changed the meaning of `second` in resources.jsonl, and of the
-	// first_second/last_second pair here, from a tick counter to elapsed
-	// seconds. The two coincided while the sample interval was always one
-	// second; they do not once a source raises it. Files at version 4 or below
-	// carry tick counts and must be multiplied by interval_milliseconds to be
-	// read as time.
-	indexSchemaVersion = 5
+	// Version 5 changed `second` and `first_second`/`last_second` from a tick
+	// counter to elapsed seconds. Version 6 makes container CPU/memory fields
+	// pointer-backed so baseline samples omit `cpu_percent` instead of
+	// fabricating zero, GPU rows omit CPU/memory fields, and samples/coverage
+	// carry the `substrate` collection tag.
+	indexSchemaVersion = 6
 	maxCoverageEntries = 32
 )
 
@@ -33,6 +32,9 @@ const (
 //
 // Second is whole seconds elapsed since the monitor started, not an index of
 // samples taken. At a five-second interval the tenth sample reports 50.
+// Pointer-backed container metrics are omitted when unavailable (for example,
+// `cpu_percent` on a runtime's initial baseline sample, or CPU/memory fields on
+// GPU device records) so unavailable measurements are never conflated with zero.
 type ResourceSample struct {
 	Scope               string                   `json:"scope"`
 	RunID               string                   `json:"run_id"`
@@ -41,12 +43,13 @@ type ResourceSample struct {
 	Time                string                   `json:"time"`
 	TaskID              string                   `json:"task_id,omitempty"`
 	Component           string                   `json:"component"`
+	Substrate           string                   `json:"substrate,omitempty"`
 	RuntimeID           string                   `json:"runtime_id"`
 	RuntimeName         string                   `json:"runtime_name"`
-	CPUUsageNanoseconds uint64                   `json:"cpu_usage_nanoseconds"`
-	CPUPercent          float64                  `json:"cpu_percent"`
-	MemoryUsageBytes    uint64                   `json:"memory_usage_bytes"`
-	MemoryLimitBytes    uint64                   `json:"memory_limit_bytes"`
+	CPUUsageNanoseconds *uint64                  `json:"cpu_usage_nanoseconds,omitempty"`
+	CPUPercent          *float64                 `json:"cpu_percent,omitempty"`
+	MemoryUsageBytes    *uint64                  `json:"memory_usage_bytes,omitempty"`
+	MemoryLimitBytes    *uint64                  `json:"memory_limit_bytes,omitempty"`
 	GPU                 *core.GPUResourceReading `json:"gpu,omitempty"`
 }
 
@@ -72,6 +75,7 @@ type Index struct {
 // FirstSecond and LastSecond are elapsed seconds, matching ResourceSample.
 type ComponentCoverage struct {
 	Component   string `json:"component"`
+	Substrate   string `json:"substrate,omitempty"`
 	RuntimeID   string `json:"runtime_id"`
 	RuntimeName string `json:"runtime_name"`
 	SampleCount uint64 `json:"sample_count"`
@@ -190,11 +194,14 @@ func (artifact *taskArtifact) appendSample(sample ResourceSample, maxSamples int
 	if !ok {
 		coverage = &ComponentCoverage{
 			Component:   sample.Component,
+			Substrate:   sample.Substrate,
 			RuntimeID:   sample.RuntimeID,
 			RuntimeName: sample.RuntimeName,
 			FirstSecond: sample.Second,
 		}
 		artifact.coverage[coverageKey] = coverage
+	} else if coverage.Substrate == "" && sample.Substrate != "" {
+		coverage.Substrate = sample.Substrate
 	}
 	coverage.SampleCount++
 	coverage.LastSecond = sample.Second

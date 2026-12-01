@@ -54,7 +54,8 @@ func (source *fakeSource) counts() (int, int) {
 
 func testReading(component, id string, observed time.Time, cpu uint64) core.ResourceReading {
 	return core.ResourceReading{
-		TaskID: "fix-git", Component: component, RuntimeID: id, RuntimeName: "aries-" + component,
+		TaskID: "fix-git", Component: component, Substrate: core.ResourceSubstrateDockerCgroup,
+		RuntimeID: id, RuntimeName: "aries-" + component,
 		ObservedAt: observed, CPUUsageNanoseconds: cpu,
 		MemoryUsageBytes: 4096, MemoryLimitBytes: 8192,
 	}
@@ -111,20 +112,34 @@ func TestRecorderDerivesCPUAndWritesPortablePrivateArtifacts(t *testing.T) {
 	}
 	samples := readSamplesStrict(t, report.LogPaths[0])
 	seenPositive := map[string]bool{}
+	seenBaseline := map[string]bool{}
 	for index, sample := range samples {
-		if sample.Sequence != uint64(index) || sample.TaskID != "fix-git" || sample.RuntimeID == "" || sample.RuntimeName == "" || sample.MemoryUsageBytes != 4096 || sample.MemoryLimitBytes != 8192 {
+		if sample.Sequence != uint64(index) || sample.TaskID != "fix-git" || sample.RuntimeID == "" || sample.RuntimeName == "" ||
+			sample.Substrate != core.ResourceSubstrateDockerCgroup ||
+			sample.MemoryUsageBytes == nil || *sample.MemoryUsageBytes != 4096 ||
+			sample.MemoryLimitBytes == nil || *sample.MemoryLimitBytes != 8192 {
 			t.Fatalf("sample[%d] = %+v", index, sample)
 		}
-		if sample.CPUPercent > 0 {
+		if sample.CPUPercent == nil {
+			seenBaseline[sample.Component] = true
+		} else if *sample.CPUPercent > 0 {
 			seenPositive[sample.Component] = true
 		}
+	}
+	if !seenBaseline["sandbox"] || !seenBaseline["harness"] {
+		t.Fatalf("baseline CPU components = %#v", seenBaseline)
 	}
 	if !seenPositive["sandbox"] || !seenPositive["harness"] {
 		t.Fatalf("positive CPU components = %#v", seenPositive)
 	}
 	index := readIndexStrict(t, report.LogPaths[1])
-	if index.SchemaVersion != 5 || index.SampleCount != uint64(len(samples)) || len(index.Components) != 2 {
+	if index.SchemaVersion != 6 || index.SampleCount != uint64(len(samples)) || len(index.Components) != 2 {
 		t.Fatalf("index = %+v", index)
+	}
+	for _, component := range index.Components {
+		if component.Substrate != core.ResourceSubstrateDockerCgroup {
+			t.Fatalf("component coverage missing substrate: %+v", component)
+		}
 	}
 	for _, path := range append([]string{filepath.Dir(report.LogPaths[0])}, report.LogPaths...) {
 		info, err := os.Stat(path)
@@ -149,7 +164,7 @@ func TestRecorderWritesGPUResourceMetrics(t *testing.T) {
 	temperature := 64.0
 	source := &fakeSource{sample: func(context.Context, int) ([]core.ResourceReading, error) {
 		return []core.ResourceReading{{
-			TaskID: "fix-git", Component: "gpu", RuntimeID: "GPU-abc", RuntimeName: "NVIDIA H100 NVL",
+			TaskID: "fix-git", Component: "gpu", Substrate: core.ResourceSubstrateNvidiaSMI, RuntimeID: "GPU-abc", RuntimeName: "NVIDIA H100 NVL",
 			ObservedAt: observed, GPU: &core.GPUResourceReading{
 				Index: 0, UUID: "GPU-abc", UtilizationPercent: &utilization,
 				MemoryUtilizationPercent: &memoryUtilization,
@@ -167,8 +182,27 @@ func TestRecorderWritesGPUResourceMetrics(t *testing.T) {
 		t.Fatal(err)
 	}
 	samples := readSamplesStrict(t, reports["fix-git"].LogPaths[0])
-	if len(samples) != 1 || samples[0].GPU == nil {
+	if len(samples) != 1 || samples[0].GPU == nil || samples[0].Substrate != core.ResourceSubstrateNvidiaSMI {
 		t.Fatalf("samples = %#v", samples)
+	}
+	if samples[0].CPUUsageNanoseconds != nil || samples[0].CPUPercent != nil || samples[0].MemoryUsageBytes != nil || samples[0].MemoryLimitBytes != nil {
+		t.Fatalf("GPU sample fabricated CPU/memory fields: %+v", samples[0])
+	}
+	raw, err := os.ReadFile(reports["fix-git"].LogPaths[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, forbidden := range []string{`"cpu_usage_nanoseconds"`, `"cpu_percent"`, `"memory_limit_bytes"`} {
+		if strings.Contains(string(raw), forbidden) {
+			t.Fatalf("GPU JSON row serialized forbidden field %s: %s", forbidden, raw)
+		}
+	}
+	var decoded map[string]any
+	if err := json.Unmarshal(raw, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	if _, hasTopLevelMem := decoded["memory_usage_bytes"]; hasTopLevelMem {
+		t.Fatalf("GPU JSON row serialized top-level memory_usage_bytes: %s", raw)
 	}
 	gpu := samples[0].GPU
 	if gpu.Index != 0 || gpu.UUID != "GPU-abc" || gpu.UtilizationPercent == nil || *gpu.UtilizationPercent != utilization ||
@@ -214,8 +248,50 @@ func TestRecorderCPUBaselinesHandleIdleDisappearAndRejectRegression(t *testing.T
 		t.Fatal(err)
 	}
 	samples := readSamplesStrict(t, filepath.Join(recorder.outputDir, "fix-git", "monitor", "resources.jsonl"))
-	if len(samples) != 3 || samples[0].CPUPercent != 0 || samples[1].CPUPercent != 50 || samples[2].CPUPercent != 0 {
+	if len(samples) != 3 || samples[0].CPUPercent != nil || samples[1].CPUPercent == nil || *samples[1].CPUPercent != 50 || samples[2].CPUPercent != nil {
 		t.Fatalf("CPU samples = %+v", samples)
+	}
+}
+
+func TestRecorderDistinguishesBaselineFromMeasuredZeroIdleCPU(t *testing.T) {
+	t0 := time.Date(2026, 7, 22, 12, 0, 0, 0, time.UTC)
+	source := &fakeSource{}
+	recorder := newTestRecorder(t, source, filepath.Join(t.TempDir(), "run"), time.Hour)
+	pinClock(recorder, t0)
+	source.sample = func(context.Context, int) ([]core.ResourceReading, error) {
+		return []core.ResourceReading{testReading("sandbox", "runtime", t0, 500_000_000)}, nil
+	}
+	if err := recorder.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	// Same cumulative CPU counter after 1s -> genuine measured 0% idle CPU.
+	source.sample = func(context.Context, int) ([]core.ResourceReading, error) {
+		return []core.ResourceReading{testReading("sandbox", "runtime", t0.Add(time.Second), 500_000_000)}, nil
+	}
+	if err := recorder.sample(context.Background(), t0.Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := recorder.Stop(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(recorder.outputDir, "fix-git", "monitor", "resources.jsonl")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("lines = %d, want 2", len(lines))
+	}
+	if strings.Contains(lines[0], `"cpu_percent"`) {
+		t.Fatalf("baseline row must omit cpu_percent: %s", lines[0])
+	}
+	if !strings.Contains(lines[1], `"cpu_percent":0`) {
+		t.Fatalf("measured idle row must serialize cpu_percent:0: %s", lines[1])
+	}
+	samples := readSamplesStrict(t, path)
+	if samples[0].CPUPercent != nil || samples[1].CPUPercent == nil || *samples[1].CPUPercent != 0 {
+		t.Fatalf("samples = %+v", samples)
 	}
 }
 
@@ -251,7 +327,7 @@ func TestRecorderScopesCPUBaselinesByTask(t *testing.T) {
 	}
 	for task, want := range map[string]float64{"task-a": 50, "task-b": 25} {
 		samples := readSamplesStrict(t, filepath.Join(recorder.outputDir, task, "monitor", "resources.jsonl"))
-		if len(samples) != 2 || samples[1].CPUPercent != want {
+		if len(samples) != 2 || samples[0].CPUPercent != nil || samples[1].CPUPercent == nil || *samples[1].CPUPercent != want {
 			t.Fatalf("%s CPU samples = %+v, want second percentage %v", task, samples, want)
 		}
 	}
@@ -691,8 +767,8 @@ func TestRecorderToleratesAbsenceWhenSourceOptsIn(t *testing.T) {
 		t.Fatalf("expected 2 samples, got %+v", samples)
 	}
 	// 900ms of CPU over the 3s spanning the absence.
-	if samples[1].CPUPercent != 30 {
-		t.Errorf("CPUPercent = %v, want 30; a dropped baseline would report 0 while the counter climbed", samples[1].CPUPercent)
+	if samples[1].CPUPercent == nil || *samples[1].CPUPercent != 30 {
+		t.Errorf("CPUPercent = %v, want 30; a dropped baseline would leave CPUPercent nil while the counter climbed", samples[1].CPUPercent)
 	}
 }
 
@@ -726,7 +802,7 @@ func TestRecorderDropsBaselineBeyondGracePeriod(t *testing.T) {
 	}
 
 	samples := readSamplesStrict(t, filepath.Join(recorder.outputDir, "fix-git", "monitor", "resources.jsonl"))
-	if len(samples) != 2 || samples[1].CPUPercent != 0 {
+	if len(samples) != 2 || samples[1].CPUPercent != nil {
 		t.Fatalf("expected the baseline to be discarded past the grace period, got %+v", samples)
 	}
 }
@@ -770,8 +846,8 @@ func TestSampleSecondIsElapsedTimeNotTickCount(t *testing.T) {
 	}
 
 	index := readIndexStrict(t, filepath.Join(recorder.outputDir, "fix-git", "monitor", "index.json"))
-	if index.SchemaVersion != 5 {
-		t.Errorf("schema_version = %d, want 5; the meaning of `second` changed", index.SchemaVersion)
+	if index.SchemaVersion != 6 {
+		t.Errorf("schema_version = %d, want 6", index.SchemaVersion)
 	}
 	if len(index.Components) != 1 || index.Components[0].FirstSecond != 0 || index.Components[0].LastSecond != 15 {
 		t.Errorf("coverage = %+v, want first_second 0 and last_second 15", index.Components)

@@ -45,7 +45,7 @@ func TestRunRecorderMeasuresBridgeOnceWithoutTaskIdentity(t *testing.T) {
 		t.Fatalf("run artifact path = %q", got)
 	}
 	samples := readSamplesStrict(t, report.LogPaths[0])
-	if len(samples) != 2 || samples[0].CPUPercent != 0 || samples[1].CPUPercent != 25 {
+	if len(samples) != 2 || samples[0].CPUPercent != nil || samples[1].CPUPercent == nil || *samples[1].CPUPercent != 25 {
 		t.Fatalf("CPU samples = %#v", samples)
 	}
 	for i, sample := range samples {
@@ -54,7 +54,7 @@ func TestRunRecorderMeasuresBridgeOnceWithoutTaskIdentity(t *testing.T) {
 		}
 	}
 	index := readIndexStrict(t, report.LogPaths[1])
-	if index.SchemaVersion != 5 || index.Scope != "run" || index.RunID != "run-1" || index.TaskID != "" || len(index.Components) != 1 || index.Components[0].SampleCount != 2 {
+	if index.SchemaVersion != 6 || index.Scope != "run" || index.RunID != "run-1" || index.TaskID != "" || len(index.Components) != 1 || index.Components[0].SampleCount != 2 {
 		t.Fatalf("run index = %#v", index)
 	}
 	for _, path := range report.LogPaths {

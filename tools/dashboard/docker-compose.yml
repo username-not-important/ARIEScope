@@ -1,0 +1,29 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: aries-dashboard-postgres
+    environment:
+      POSTGRES_USER: ${ARIES_PG_USER:-aries}
+      POSTGRES_PASSWORD: ${ARIES_PG_PASSWORD:-aries}
+      POSTGRES_DB: ${ARIES_PG_DB:-aries_dashboard}
+    ports:
+      - "${ARIES_PG_PORT:-5433}:5432"
+    volumes:
+      - aries_dashboard_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${ARIES_PG_USER:-aries} -d ${ARIES_PG_DB:-aries_dashboard}"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+
+  phoenix:
+    image: arizephoenix/phoenix:latest
+    container_name: aries-dashboard-phoenix
+    profiles: ["phoenix"]
+    ports:
+      - "${ARIES_PHOENIX_PORT:-6007}:6006"
+      - "${ARIES_PHOENIX_GRPC_PORT:-4327}:4317"
+
+volumes:
+  aries_dashboard_pgdata:
+

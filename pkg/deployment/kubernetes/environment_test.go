@@ -300,7 +300,7 @@ func TestResourceSourceReadsPodCountersFromPrometheus(t *testing.T) {
 		t.Fatalf("task readings = %+v, %v", readings, err)
 	}
 	r := readings[0]
-	if r.Scope != "task" || r.RunID != "run-1" || r.TaskID != "task-1" || r.Component != "sandbox" || r.RuntimeID != "aries-sandbox-abc123" ||
+	if r.Scope != "task" || r.RunID != "run-1" || r.TaskID != "task-1" || r.Component != "sandbox" || r.Substrate != core.ResourceSubstrateK8sPrometheus || r.RuntimeID != "aries-sandbox-abc123" ||
 		r.CPUUsageNanoseconds != 1_500_000_000 || r.MemoryUsageBytes != 4096 || r.MemoryLimitBytes != 512<<20 || !r.ObservedAt.Equal(time.Unix(1000, 500_000_000)) {
 		t.Fatalf("task reading = %+v", r)
 	}

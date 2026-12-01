@@ -66,6 +66,15 @@ type CommandResult struct {
 	Duration time.Duration `json:"duration"`
 }
 
+// ResourceSubstrate identifies how a ResourceReading was collected so
+// cross-substrate comparisons retain exact measurement semantics.
+const (
+	ResourceSubstrateDockerCgroup     = "docker-cgroup"
+	ResourceSubstrateK8sPrometheus    = "k8s-prometheus"
+	ResourceSubstrateApptainerProcPSS = "apptainer-proc-pss"
+	ResourceSubstrateNvidiaSMI        = "nvidia-smi"
+)
+
 // ResourceReading is one runtime-neutral resource observation. CPU usage is
 // cumulative; memory and optional GPU values are gauges. Concrete deployment
 // packages collect readings while monitor derives rates and writes artifacts.
@@ -74,6 +83,7 @@ type ResourceReading struct {
 	RunID               string
 	TaskID              string
 	Component           string
+	Substrate           string
 	RuntimeID           string
 	RuntimeName         string
 	ObservedAt          time.Time

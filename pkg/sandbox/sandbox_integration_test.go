@@ -105,11 +105,14 @@ func TestDockerResourceMonitorRecordsBusyCPU(t *testing.T) {
 		if sample.Component != "sandbox" {
 			continue
 		}
-		if sample.CPUUsageNanoseconds < previous {
-			t.Fatalf("CPU counter decreased: %d < %d", sample.CPUUsageNanoseconds, previous)
+		if sample.CPUUsageNanoseconds == nil {
+			t.Fatalf("sandbox sample missing cpu_usage_nanoseconds: %+v", sample)
 		}
-		previous = sample.CPUUsageNanoseconds
-		positive = positive || sample.CPUPercent > 0
+		if *sample.CPUUsageNanoseconds < previous {
+			t.Fatalf("CPU counter decreased: %d < %d", *sample.CPUUsageNanoseconds, previous)
+		}
+		previous = *sample.CPUUsageNanoseconds
+		positive = positive || (sample.CPUPercent != nil && *sample.CPUPercent > 0)
 	}
 	if err := scanner.Err(); err != nil {
 		t.Fatal(err)

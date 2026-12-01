@@ -375,14 +375,6 @@ func (recorder *Recorder) sample(ctx context.Context, sampleTime time.Time) erro
 		}
 		key := reading.TaskID + "\x00" + reading.Component + "\x00" + reading.RuntimeID
 		present[key] = struct{}{}
-		cpuPercent := 0.0
-		if reading.GPU == nil {
-			var err error
-			cpuPercent, err = recorder.cpuPercent(key, reading)
-			if err != nil {
-				return err
-			}
-		}
 		artifact := recorder.artifacts[reading.TaskID]
 		if artifact == nil {
 			return fmt.Errorf("sampled unexpected task %q", reading.TaskID)
@@ -390,10 +382,23 @@ func (recorder *Recorder) sample(ctx context.Context, sampleTime time.Time) erro
 		sample := ResourceSample{
 			Scope: recorder.scope, RunID: recorder.runID,
 			Second: second, Time: formatArtifactTime(reading.ObservedAt), TaskID: reading.TaskID,
-			Component: reading.Component, RuntimeID: reading.RuntimeID, RuntimeName: reading.RuntimeName,
-			CPUUsageNanoseconds: reading.CPUUsageNanoseconds, CPUPercent: cpuPercent,
-			MemoryUsageBytes: reading.MemoryUsageBytes, MemoryLimitBytes: reading.MemoryLimitBytes,
-			GPU: reading.GPU,
+			Component: reading.Component, Substrate: reading.Substrate,
+			RuntimeID: reading.RuntimeID, RuntimeName: reading.RuntimeName,
+		}
+		if reading.GPU != nil {
+			sample.GPU = reading.GPU
+		} else {
+			cpuPercent, err := recorder.cpuPercent(key, reading)
+			if err != nil {
+				return err
+			}
+			cpuUsage := reading.CPUUsageNanoseconds
+			memUsage := reading.MemoryUsageBytes
+			memLimit := reading.MemoryLimitBytes
+			sample.CPUUsageNanoseconds = &cpuUsage
+			sample.CPUPercent = cpuPercent
+			sample.MemoryUsageBytes = &memUsage
+			sample.MemoryLimitBytes = &memLimit
 		}
 		if err := artifact.appendSample(sample, recorder.maxSamplesPerTask, recorder.maxFileBytes); err != nil {
 			return fmt.Errorf("record monitor sample for task %s: %w", reading.TaskID, err)
@@ -416,6 +421,11 @@ func (recorder *Recorder) validateReading(reading core.ResourceReading) error {
 	}
 	if err := validateIdentity("component", reading.Component); err != nil {
 		return err
+	}
+	if reading.Substrate != "" {
+		if err := validateIdentity("substrate", reading.Substrate); err != nil {
+			return err
+		}
 	}
 	if err := validateIdentity("runtime", reading.RuntimeID); err != nil {
 		return err
@@ -452,26 +462,26 @@ func (recorder *Recorder) validateReading(reading core.ResourceReading) error {
 	return nil
 }
 
-func (recorder *Recorder) cpuPercent(key string, reading core.ResourceReading) (float64, error) {
+func (recorder *Recorder) cpuPercent(key string, reading core.ResourceReading) (*float64, error) {
 	previous, ok := recorder.baselines[key]
 	if !ok {
 		recorder.baselines[key] = cpuBaseline{usage: reading.CPUUsageNanoseconds, time: reading.ObservedAt}
-		return 0, nil
+		return nil, nil
 	}
 	if !reading.ObservedAt.After(previous.time) {
-		return 0, fmt.Errorf("monitor runtime %s observation time did not advance", reading.RuntimeID)
+		return nil, fmt.Errorf("monitor runtime %s observation time did not advance", reading.RuntimeID)
 	}
 	if reading.CPUUsageNanoseconds < previous.usage {
-		return 0, fmt.Errorf("monitor runtime %s CPU counter decreased", reading.RuntimeID)
+		return nil, fmt.Errorf("monitor runtime %s CPU counter decreased", reading.RuntimeID)
 	}
 	deltaCPU := reading.CPUUsageNanoseconds - previous.usage
 	deltaWall := reading.ObservedAt.Sub(previous.time)
 	percent := float64(deltaCPU) / float64(deltaWall) * 100
 	if math.IsNaN(percent) || math.IsInf(percent, 0) || percent < 0 || percent > maxCPUPercent {
-		return 0, fmt.Errorf("monitor runtime %s CPU percentage %v is invalid", reading.RuntimeID, percent)
+		return nil, fmt.Errorf("monitor runtime %s CPU percentage %v is invalid", reading.RuntimeID, percent)
 	}
 	recorder.baselines[key] = cpuBaseline{usage: reading.CPUUsageNanoseconds, time: reading.ObservedAt}
-	return percent, nil
+	return &percent, nil
 }
 
 func (recorder *Recorder) dropMissingBaselines(present map[string]struct{}) {
