@@ -116,6 +116,13 @@ class RunRepository:
                     )
             conn.commit()
 
+    def delete_run(self, run_id: str) -> int:
+        with self._db.pool.connection() as conn, conn.cursor() as cur:
+            cur.execute("DELETE FROM runs WHERE run_id = %s", (run_id,))
+            deleted = cur.rowcount
+            conn.commit()
+        return deleted
+
     def prune_missing_runs(self, valid_run_ids: set[str]) -> int:
         with self._db.pool.connection() as conn:
             with conn.cursor() as cur:

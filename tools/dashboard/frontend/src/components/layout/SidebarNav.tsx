@@ -4,11 +4,12 @@ import {
   FlaskConical,
   ListChecks,
   PlayCircle,
+  Settings,
   Square,
 } from "lucide-react";
 import type { ActiveJobStatus } from "../../types/api";
 
-export type NavSection = "runs" | "launch" | "compare";
+export type NavSection = "runs" | "launch" | "compare" | "settings";
 
 interface SidebarNavProps {
   activeSection: NavSection;
@@ -77,6 +78,17 @@ export function SidebarNav({
           {selectedCompareCount > 0 ? (
             <span className="rail-count">{selectedCompareCount}</span>
           ) : null}
+        </button>
+
+        <button
+          type="button"
+          className={`rail-btn ${activeSection === "settings" ? "active" : ""}`}
+          onClick={() => onSelectSection("settings")}
+        >
+          <span className="rail-btn-left">
+            <Settings size={16} strokeWidth={1.75} />
+            <span>Settings</span>
+          </span>
         </button>
       </nav>
 

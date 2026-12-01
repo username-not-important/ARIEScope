@@ -9,9 +9,11 @@ import { LaunchView } from "./components/launch/LaunchView";
 import { SidebarNav, type NavSection } from "./components/layout/SidebarNav";
 import { RunFilterBar } from "./components/runs/RunFilterBar";
 import { RunsTable } from "./components/runs/RunsTable";
+import { SettingsView } from "./components/settings/SettingsView";
 import { useActiveJobs } from "./hooks/useActiveJobs";
 import { useRuns } from "./hooks/useRuns";
 import type { LaunchRunResponse } from "./types/api";
+import { apiClient } from "./utils/apiClient";
 
 function readInitialRoute(): {
   section: NavSection;
@@ -27,6 +29,7 @@ function readInitialRoute(): {
     .filter(Boolean);
   if (view === "launch") return { section: "launch", runId: null, compareIds: ids };
   if (view === "compare") return { section: "compare", runId: null, compareIds: ids };
+  if (view === "settings") return { section: "settings", runId: null, compareIds: ids };
   return { section: "runs", runId: runId || null, compareIds: ids };
 }
 
@@ -36,6 +39,8 @@ export function App() {
   const [selectedRunId, setSelectedRunId] = useState<string | null>(initial.runId);
   const [compareIds, setCompareIds] = useState<string[]>(initial.compareIds);
   const [launchNotice, setLaunchNotice] = useState<LaunchRunResponse | null>(null);
+  const [actionNotice, setActionNotice] = useState<string | null>(null);
+  const [pendingLaunchJobId, setPendingLaunchJobId] = useState<string | null>(null);
 
   useEffect(() => {
     const params = new URLSearchParams();
@@ -44,6 +49,8 @@ export function App() {
     } else if (section === "compare") {
       params.set("view", "compare");
       if (compareIds.length > 0) params.set("ids", compareIds.join(","));
+    } else if (section === "settings") {
+      params.set("view", "settings");
     } else if (selectedRunId) {
       params.set("run", selectedRunId);
     }
@@ -53,7 +60,7 @@ export function App() {
   }, [section, selectedRunId, compareIds]);
 
   const { runs, loading, reindexing, error, filters, setFilters, refresh, reindex } = useRuns();
-  const { activeJobs, refresh: refreshJobs, stopJob } = useActiveJobs(refresh);
+  const { jobs, activeJobs, refresh: refreshJobs, stopJob } = useActiveJobs(refresh);
 
   const handleToggleCompare = useCallback((runId: string) => {
     setCompareIds((prev) =>
@@ -66,21 +73,59 @@ export function App() {
     setSelectedRunId(null);
   };
 
-  const handleOpenRun = (runId: string) => {
+  const handleOpenRun = useCallback((runId: string) => {
     setSection("runs");
     setSelectedRunId(runId);
-  };
+  }, []);
+
+  // Automatically navigate to a newly launched run as soon as its run_id appears.
+  useEffect(() => {
+    if (!pendingLaunchJobId) return;
+    const job = jobs.find((j) => j.job_id === pendingLaunchJobId);
+    if (job?.run_id) {
+      setPendingLaunchJobId(null);
+      handleOpenRun(job.run_id);
+    } else if (job && (job.status === "failed" || job.status === "stopped")) {
+      setPendingLaunchJobId(null);
+    }
+  }, [pendingLaunchJobId, jobs, handleOpenRun]);
 
   const handleLaunched = (res: LaunchRunResponse) => {
     setLaunchNotice(res);
     void refreshJobs();
     void refresh();
     if (res.run_id) {
+      setPendingLaunchJobId(null);
       handleOpenRun(res.run_id);
     } else {
+      setPendingLaunchJobId(res.job_id);
       setSection("runs");
       setSelectedRunId(null);
     }
+  };
+
+  const handleArchiveRuns = async (runIds: string[]) => {
+    for (const id of runIds) {
+      await apiClient.archiveRun(id);
+    }
+    setCompareIds((prev) => prev.filter((id) => !runIds.includes(id)));
+    if (selectedRunId && runIds.includes(selectedRunId)) setSelectedRunId(null);
+    setActionNotice(`Archived ${runIds.length} run(s) to runs/.archived/.`);
+    await refresh();
+  };
+
+  const handleDeleteRuns = async (runIds: string[]) => {
+    const label = runIds.length === 1 ? runIds[0] : `${runIds.length} selected runs`;
+    if (!window.confirm(`Permanently delete ${label} from runs/ and the Postgres index?`)) {
+      return;
+    }
+    for (const id of runIds) {
+      await apiClient.deleteRun(id);
+    }
+    setCompareIds((prev) => prev.filter((id) => !runIds.includes(id)));
+    if (selectedRunId && runIds.includes(selectedRunId)) setSelectedRunId(null);
+    setActionNotice(`Permanently deleted ${runIds.length} run(s).`);
+    await refresh();
   };
 
   return (
@@ -97,7 +142,9 @@ export function App() {
 
       <main className="main-stage">
         {section === "launch" ? (
-          <LaunchView onLaunched={handleLaunched} />
+          <LaunchView onLaunched={handleLaunched} onOpenSettings={() => handleSelectSection("settings")} />
+        ) : section === "settings" ? (
+          <SettingsView />
         ) : section === "compare" ? (
           <CompareView
             allRuns={runs}
@@ -110,6 +157,8 @@ export function App() {
             runId={selectedRunId}
             onBack={() => setSelectedRunId(null)}
             onStopRun={(id) => void stopJob(id)}
+            onArchiveRun={(id) => void handleArchiveRuns([id])}
+            onDeleteRun={(id) => void handleDeleteRuns([id])}
           />
         ) : (
           <div>
@@ -144,6 +193,19 @@ export function App() {
               </div>
             ) : null}
 
+            {actionNotice ? (
+              <div className="banner banner-ok" style={{ marginBottom: "16px" }}>
+                <div style={{ flex: 1 }}>{actionNotice}</div>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-ghost"
+                  onClick={() => setActionNotice(null)}
+                >
+                  Dismiss
+                </button>
+              </div>
+            ) : null}
+
             {error ? (
               <ErrorBanner
                 message={error}
@@ -159,6 +221,8 @@ export function App() {
               reindexing={reindexing}
               selectedCompareIds={compareIds}
               onOpenCompare={() => setSection("compare")}
+              onBulkArchive={() => void handleArchiveRuns(compareIds)}
+              onBulkDelete={() => void handleDeleteRuns(compareIds)}
             />
 
             {loading ? (
@@ -181,6 +245,8 @@ export function App() {
                 selectedCompareIds={compareIds}
                 onToggleCompare={handleToggleCompare}
                 onOpenRun={handleOpenRun}
+                onArchiveRun={(id) => void handleArchiveRuns([id])}
+                onDeleteRun={(id) => void handleDeleteRuns([id])}
               />
             )}
           </div>

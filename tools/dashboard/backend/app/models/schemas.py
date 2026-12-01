@@ -204,6 +204,8 @@ class ProfileDescriptor(BaseModel):
     model_id: str | None = None
     model_base_url: str | None = None
     api_key_env: str | None = None
+    api_key_configured: bool = False
+    api_key_source: str | None = None  # env | settings_db | null
     may_incur_charges: bool = False
     charge_note: str
     description: str
@@ -211,6 +213,7 @@ class ProfileDescriptor(BaseModel):
 
 class LaunchRunRequest(BaseModel):
     profile_id: str
+    llm_setting_id: str | None = None
     run_name: str | None = None
     harness_type: str | None = None
     benchmark_type: str | None = None
@@ -220,6 +223,45 @@ class LaunchRunRequest(BaseModel):
     api_key_env: str | None = None
     api_key_value: str | None = None  # Never persisted to profiles, DB, or logs.
     concurrency: int | None = Field(default=None, ge=1, le=32)
+
+
+class LLMSettingOut(BaseModel):
+    id: str
+    name: str
+    base_url: str
+    api_key_env: str
+    default_model: str | None = None
+    has_api_key: bool = False
+    api_key_masked: str | None = None
+    is_default: bool = False
+    updated_at: str | None = None
+
+
+class LLMSettingUpsertRequest(BaseModel):
+    name: str
+    base_url: str
+    api_key_env: str
+    default_model: str | None = None
+    api_key: str | None = None
+    clear_api_key: bool = False
+    is_default: bool = False
+
+
+class LLMTestRequest(BaseModel):
+    base_url: str
+    api_key: str | None = None
+    default_model: str | None = None
+    setting_id: str | None = None
+
+
+class LLMTestResponse(BaseModel):
+    ok: bool
+    category: str
+    status_code: int | None = None
+    latency_ms: float
+    model_count: int = 0
+    model_found: bool | None = None
+    detail: str
 
 
 class LaunchRunResponse(BaseModel):
@@ -261,4 +303,11 @@ class ReindexResponse(BaseModel):
     indexed_runs: int
     indexed_tasks: int
     runs_dir: str
+
+
+class RunActionResponse(BaseModel):
+    run_id: str
+    action: str  # archived | deleted
+    detail: str
+
 

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ArrowLeft, ExternalLink, RefreshCw, Square } from "lucide-react";
+import { Archive, ArrowLeft, ExternalLink, RefreshCw, Square, Trash2 } from "lucide-react";
 import { useRunDetail } from "../../hooks/useRunDetail";
 import type { TimelineEvent } from "../../types/api";
 import { formatDuration, formatTimestamp } from "../../utils/format";
@@ -17,11 +17,19 @@ interface RunDetailViewProps {
   runId: string;
   onBack: () => void;
   onStopRun?: (runId: string) => void;
+  onArchiveRun?: (runId: string) => void;
+  onDeleteRun?: (runId: string) => void;
 }
 
 type DetailTab = "summary" | "trajectory" | "resources" | "artifacts";
 
-export function RunDetailView({ runId, onBack, onStopRun }: RunDetailViewProps) {
+export function RunDetailView({
+  runId,
+  onBack,
+  onStopRun,
+  onArchiveRun,
+  onDeleteRun,
+}: RunDetailViewProps) {
   const {
     detail,
     selectedTaskId,
@@ -105,6 +113,16 @@ export function RunDetailView({ runId, onBack, onStopRun }: RunDetailViewProps) 
           {summary.is_active && onStopRun ? (
             <button type="button" className="btn btn-sm btn-danger" onClick={() => onStopRun(summary.run_id)}>
               <Square size={12} /> Stop Run
+            </button>
+          ) : null}
+          {!summary.is_active && onArchiveRun ? (
+            <button type="button" className="btn btn-sm" onClick={() => onArchiveRun(summary.run_id)}>
+              <Archive size={13} /> Archive
+            </button>
+          ) : null}
+          {!summary.is_active && onDeleteRun ? (
+            <button type="button" className="btn btn-sm btn-danger" onClick={() => onDeleteRun(summary.run_id)}>
+              <Trash2 size={13} /> Delete
             </button>
           ) : null}
           <button type="button" className="btn btn-sm" onClick={() => void reload()}>

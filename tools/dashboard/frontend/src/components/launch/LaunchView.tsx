@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Lock, Play } from "lucide-react";
-import type { LaunchRunResponse, ProfileDescriptor } from "../../types/api";
+import type { LaunchRunResponse, LLMSetting, ProfileDescriptor } from "../../types/api";
 import { apiClient } from "../../utils/apiClient";
 import { Disclosure } from "../common/Disclosure";
 import { ErrorBanner } from "../common/ErrorBanner";
@@ -9,10 +9,13 @@ import { ChargeNotice } from "./ChargeNotice";
 
 interface LaunchViewProps {
   onLaunched: (result: LaunchRunResponse) => void;
+  onOpenSettings: () => void;
 }
 
-export function LaunchView({ onLaunched }: LaunchViewProps) {
+export function LaunchView({ onLaunched, onOpenSettings }: LaunchViewProps) {
   const [profiles, setProfiles] = useState<ProfileDescriptor[]>([]);
+  const [savedSettings, setSavedSettings] = useState<LLMSetting[]>([]);
+  const [selectedSettingId, setSelectedSettingId] = useState<string>("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -29,11 +32,11 @@ export function LaunchView({ onLaunched }: LaunchViewProps) {
 
   useEffect(() => {
     let mounted = true;
-    apiClient
-      .listProfiles()
-      .then((list) => {
+    Promise.all([apiClient.listProfiles(), apiClient.listLLMSettings()])
+      .then(([list, llmList]) => {
         if (!mounted) return;
         setProfiles(list);
+        setSavedSettings(llmList);
         if (list.length > 0) {
           applyProfileDefaults(list[0]);
         }
@@ -51,6 +54,7 @@ export function LaunchView({ onLaunched }: LaunchViewProps) {
 
   const applyProfileDefaults = (p: ProfileDescriptor) => {
     setSelectedId(p.id);
+    setSelectedSettingId("");
     setRunName(p.name);
     setHarnessType(p.harness_type || "");
     setBenchmarkType(p.benchmark_type || "");
@@ -59,6 +63,15 @@ export function LaunchView({ onLaunched }: LaunchViewProps) {
     setModelBaseUrl(p.model_base_url || "");
     setApiKeyEnv(p.api_key_env || "");
     setApiKeyValue("");
+  };
+
+  const applySavedSetting = (settingId: string) => {
+    setSelectedSettingId(settingId);
+    const chosen = savedSettings.find((s) => s.id === settingId);
+    if (!chosen) return;
+    setModelBaseUrl(chosen.base_url);
+    setApiKeyEnv(chosen.api_key_env);
+    if (chosen.default_model) setModelId(chosen.default_model);
   };
 
   const selectedProfile = useMemo(
@@ -83,6 +96,7 @@ export function LaunchView({ onLaunched }: LaunchViewProps) {
     try {
       const result = await apiClient.launchRun({
         profile_id: selectedProfile.id,
+        llm_setting_id: selectedSettingId || undefined,
         run_name: runName !== selectedProfile.name ? runName : undefined,
         harness_type: harnessType !== (selectedProfile.harness_type || "") ? harnessType : undefined,
         benchmark_type: benchmarkType !== (selectedProfile.benchmark_type || "") ? benchmarkType : undefined,
@@ -224,12 +238,50 @@ export function LaunchView({ onLaunched }: LaunchViewProps) {
           </div>
 
           <div className="field">
-            <label htmlFor="api-key-input" className="field-label">
+            <label htmlFor="saved-llm-select" className="field-label" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" }}>
+              <span>Saved LLM Endpoint (Postgres Settings)</span>
+              <button type="button" className="btn btn-sm btn-ghost" style={{ padding: "2px 6px" }} onClick={onOpenSettings}>
+                Manage in Settings
+              </button>
+            </label>
+            <select
+              id="saved-llm-select"
+              className="select"
+              value={selectedSettingId}
+              onChange={(e) => applySavedSetting(e.target.value)}
+            >
+              <option value="">
+                Use profile defaults ({selectedProfile?.model_base_url || "profile URL"})
+              </option>
+              {savedSettings.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name} — {s.base_url} ({s.has_api_key ? `key ${s.api_key_masked}` : "no key"})
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="field">
+            <label htmlFor="api-key-input" className="field-label" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px", flexWrap: "wrap" }}>
               <span style={{ display: "inline-flex", alignItems: "center", gap: "5px" }}>
                 <Lock size={12} />
-                API Key Override (optional — leave blank to use environment variable{" "}
-                <code className="mono">{apiKeyEnv || "configured in profile"}</code>)
+                API Key Override (env: <code className="mono">{apiKeyEnv || "configured in profile"}</code>)
               </span>
+              {(() => {
+                const chosenSetting = savedSettings.find((s) => s.id === selectedSettingId);
+                const dbMatch = chosenSetting?.has_api_key || savedSettings.some((s) => s.api_key_env === apiKeyEnv && s.has_api_key);
+                const envMatch = selectedProfile?.api_key_configured && apiKeyEnv === (selectedProfile.api_key_env || "");
+                const configured = dbMatch || envMatch;
+                return apiKeyEnv ? (
+                  <span className={`status-badge ${configured ? "status-ok" : "status-warn"}`}>
+                    {dbMatch
+                      ? "Stored in Settings DB"
+                      : envMatch
+                        ? "Detected in backend env"
+                        : "Not configured — add in Settings or paste below"}
+                  </span>
+                ) : null;
+              })()}
             </label>
             <input
               id="api-key-input"

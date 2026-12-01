@@ -3,11 +3,31 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 from typing import Any
 
+from dotenv import dotenv_values
+
 from app.config import Settings
+from app.db.settings_repo import SettingsRepository
 from app.models.schemas import ProfileDescriptor
+
+
+def lookup_env_or_dotenv(aries_root: Path, key_name: str | None) -> str | None:
+    """Check process env then .env files without mutating global os.environ or logging values."""
+    if not key_name:
+        return None
+    val = os.environ.get(key_name)
+    if val and val.strip():
+        return val.strip()
+    for env_path in (aries_root / ".env", aries_root / "tools" / "dashboard" / ".env"):
+        if env_path.is_file():
+            values = dotenv_values(env_path)
+            candidate = values.get(key_name)
+            if isinstance(candidate, str) and candidate.strip():
+                return candidate.strip()
+    return None
 
 
 def _is_local_url(url: str | None) -> bool:
@@ -42,7 +62,13 @@ def _describe_profile(data: dict[str, Any]) -> str:
     return f"Runs {harness} on {bench} ({task_summary}) using {model} over {bridge} in {backend} sandboxes."
 
 
-def _load_profile_file(path: Path, base_dir: Path, source: str) -> ProfileDescriptor | None:
+def _load_profile_file(
+    path: Path,
+    base_dir: Path,
+    source: str,
+    aries_root: Path,
+    settings_repo: SettingsRepository | None = None,
+) -> ProfileDescriptor | None:
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
@@ -65,7 +91,13 @@ def _load_profile_file(path: Path, base_dir: Path, source: str) -> ProfileDescri
     runtime_backend = runtime.get("backend")
     runtime_mode = runtime.get("mode")
     model_base_url = model.get("base_url")
+    api_key_env = model.get("api_key_env")
     may_charge, charge_note = _charge_warning(runtime_backend, runtime_mode, model_base_url)
+    env_key_str = str(api_key_env) if api_key_env else None
+    has_env_key = bool(lookup_env_or_dotenv(aries_root, env_key_str))
+    has_db_key = bool(settings_repo and settings_repo.has_key_for_env(env_key_str))
+    api_key_configured = has_env_key or has_db_key
+    api_key_source = "settings_db" if has_db_key else ("env" if has_env_key else None)
 
     return ProfileDescriptor(
         id=profile_id,
@@ -81,7 +113,9 @@ def _load_profile_file(path: Path, base_dir: Path, source: str) -> ProfileDescri
         runtime_mode=runtime_mode,
         model_id=model.get("id") or model.get("model"),
         model_base_url=model_base_url,
-        api_key_env=model.get("api_key_env"),
+        api_key_env=api_key_env,
+        api_key_configured=api_key_configured,
+        api_key_source=api_key_source,
         may_incur_charges=may_charge,
         charge_note=charge_note,
         description=_describe_profile(raw),
@@ -89,19 +123,24 @@ def _load_profile_file(path: Path, base_dir: Path, source: str) -> ProfileDescri
 
 
 class ProfileCatalog:
-    def __init__(self, settings: Settings) -> None:
+    def __init__(self, settings: Settings, settings_repo: SettingsRepository | None = None) -> None:
         self._settings = settings
+        self._settings_repo = settings_repo
 
     def list_profiles(self) -> list[ProfileDescriptor]:
         items: list[ProfileDescriptor] = []
         if self._settings.cache_dir.is_dir():
             for path in sorted(self._settings.cache_dir.glob("*.json")):
-                desc = _load_profile_file(path, self._settings.cache_dir, "cache")
+                desc = _load_profile_file(
+                    path, self._settings.cache_dir, "cache", self._settings.aries_root, self._settings_repo
+                )
                 if desc is not None:
                     items.append(desc)
         if self._settings.profiles_dir.is_dir():
             for path in sorted(self._settings.profiles_dir.rglob("*.json")):
-                desc = _load_profile_file(path, self._settings.profiles_dir, "profiles")
+                desc = _load_profile_file(
+                    path, self._settings.profiles_dir, "profiles", self._settings.aries_root, self._settings_repo
+                )
                 if desc is not None:
                     items.append(desc)
         return items

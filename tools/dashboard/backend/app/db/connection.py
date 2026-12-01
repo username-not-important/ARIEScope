@@ -62,6 +62,18 @@ CREATE INDEX IF NOT EXISTS idx_runs_started_at ON runs (started_at DESC);
 CREATE INDEX IF NOT EXISTS idx_runs_status ON runs (status);
 CREATE INDEX IF NOT EXISTS idx_runs_harness ON runs (harness_type);
 CREATE INDEX IF NOT EXISTS idx_runs_model ON runs (model_id);
+
+CREATE TABLE IF NOT EXISTS llm_settings (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE,
+    base_url TEXT NOT NULL,
+    api_key_env TEXT NOT NULL,
+    default_model TEXT,
+    api_key_ciphertext TEXT,
+    api_key_masked TEXT,
+    is_default BOOLEAN NOT NULL DEFAULT FALSE,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
 """
 
 

@@ -339,4 +339,15 @@ pre,
   .main-stage {
     padding: 18px 14px 36px;
   }
+
+  .settings-grid {
+    grid-template-columns: 1fr !important;
+  }
+}
+
+.settings-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.95fr);
+  gap: 20px;
+  align-items: start;
 }

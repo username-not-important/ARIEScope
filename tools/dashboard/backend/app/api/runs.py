@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import shutil
+
 from fastapi import APIRouter, HTTPException, Query, Request
 
 from app.models.schemas import (
     EvaluationDetail,
     ReindexResponse,
     ResourceSeriesResponse,
+    RunActionResponse,
     RunComparisonEntry,
     RunComparisonResponse,
     RunDetail,
@@ -227,4 +230,57 @@ def get_artifact_content(
         "size_bytes": target.stat().st_size,
         "content": content or "",
     }
+
+
+@router.post("/{run_id}/archive", response_model=RunActionResponse)
+def archive_run(request: Request, run_id: str) -> RunActionResponse:
+    settings = request.app.state.settings
+    launcher = request.app.state.launcher
+    repo = request.app.state.repo
+    if run_id in launcher.active_run_ids():
+        raise HTTPException(status_code=409, detail="Cannot archive an active run; stop it first.")
+
+    try:
+        run_dir = safe_resolve_under(settings.runs_dir, run_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if not run_dir.is_dir():
+        raise HTTPException(status_code=404, detail=f"Run not found: {run_id}")
+
+    archive_root = settings.runs_dir / ".archived"
+    archive_root.mkdir(parents=True, exist_ok=True)
+    dest = archive_root / run_dir.name
+    if dest.exists():
+        shutil.rmtree(dest)
+    shutil.move(str(run_dir), str(dest))
+    repo.delete_run(run_id)
+    return RunActionResponse(
+        run_id=run_id,
+        action="archived",
+        detail=f"Moved to runs/.archived/{run_dir.name} and removed from active index.",
+    )
+
+
+@router.delete("/{run_id}", response_model=RunActionResponse)
+def delete_run(request: Request, run_id: str) -> RunActionResponse:
+    settings = request.app.state.settings
+    launcher = request.app.state.launcher
+    repo = request.app.state.repo
+    if run_id in launcher.active_run_ids():
+        raise HTTPException(status_code=409, detail="Cannot delete an active run; stop it first.")
+
+    try:
+        run_dir = safe_resolve_under(settings.runs_dir, run_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if run_dir.is_dir():
+        shutil.rmtree(run_dir)
+    deleted = repo.delete_run(run_id)
+    if deleted == 0 and not run_dir.exists():
+        raise HTTPException(status_code=404, detail=f"Run not found: {run_id}")
+    return RunActionResponse(
+        run_id=run_id,
+        action="deleted",
+        detail=f"Permanently deleted {run_id} from runs/ and Postgres index.",
+    )
 

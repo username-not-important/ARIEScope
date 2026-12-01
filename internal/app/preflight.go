@@ -105,8 +105,27 @@ func validateLiveModel(
 	if len(key) == 0 || len(key) > maxAPIKeyBytes || bytes.ContainsAny(key, "\x00\r\n") {
 		return liveValidationFailure(model, liveValidationCredentialInvalid, 0)
 	}
-	if model.Provider == "sglang" || model.Provider == "openai" {
+	if model.Provider == "sglang" {
 		return validateOpenAICompatibleModel(ctx, model, key, client)
+	}
+	if model.Provider == "openai" {
+		if sleep == nil {
+			sleep = sleepWithContext
+		}
+		for attempt := 1; attempt <= deepSeekMaxAttempts; attempt++ {
+			result, err := validateOpenAICompatibleModel(ctx, model, key, client)
+			if err == nil {
+				result.Attempts = attempt
+				return result, nil
+			}
+			result.Attempts = attempt
+			if result.Category != liveValidationTransport || attempt == deepSeekMaxAttempts {
+				return liveValidationFailure(model, result.Category, attempt)
+			}
+			if sleepErr := sleep(ctx, managedStartupRetryDelay); sleepErr != nil {
+				return liveValidationFailure(model, liveValidationCanceled, attempt)
+			}
+		}
 	}
 	if client == nil {
 		client = newDeepSeekHTTPClient()

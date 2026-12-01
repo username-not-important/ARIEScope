@@ -12,6 +12,7 @@ import signal
 import subprocess
 import tempfile
 import threading
+import time
 import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -19,10 +20,11 @@ from pathlib import Path
 from typing import Any
 
 from app.config import Settings
+from app.db.settings_repo import SettingsRepository
 from app.models.schemas import ActiveJobStatus, LaunchRunRequest, LaunchRunResponse
 from app.parsers.artifacts import redact_secrets
 from app.services.indexer import RunIndexer
-from app.services.profiles import ProfileCatalog, _charge_warning
+from app.services.profiles import ProfileCatalog, _charge_warning, lookup_env_or_dotenv
 
 logger = logging.getLogger(__name__)
 
@@ -117,10 +119,17 @@ class ManagedJob:
 class RunLauncher:
     """Spawns bin/aries safely, keeping credentials solely in child environment variables."""
 
-    def __init__(self, settings: Settings, catalog: ProfileCatalog, indexer: RunIndexer) -> None:
+    def __init__(
+        self,
+        settings: Settings,
+        catalog: ProfileCatalog,
+        indexer: RunIndexer,
+        settings_repo: SettingsRepository | None = None,
+    ) -> None:
         self._settings = settings
         self._catalog = catalog
         self._indexer = indexer
+        self._settings_repo = settings_repo
         self._lock = threading.Lock()
         self._jobs: dict[str, ManagedJob] = {}
 
@@ -148,7 +157,32 @@ class RunLauncher:
             raise FileNotFoundError(f"ARIES binary not found at {aries_bin}; run `make build` first.")
 
         base_path, base_profile = self._catalog.resolve_profile_path(request.profile_id)
-        effective, modified = build_effective_profile(base_profile, base_path, request)
+        resolved_setting = None
+        if self._settings_repo is not None:
+            if request.llm_setting_id:
+                resolved_setting = self._settings_repo.resolve_for_launch(setting_id=request.llm_setting_id)
+                if resolved_setting is None:
+                    raise ValueError(f"Saved LLM setting not found: {request.llm_setting_id}")
+            else:
+                base_model = base_profile.get("model") or {}
+                eff_env = (request.api_key_env or base_model.get("api_key_env") or "").strip() or None
+                eff_url = (request.model_base_url or base_model.get("base_url") or "").strip() or None
+                resolved_setting = self._settings_repo.resolve_for_launch(
+                    api_key_env=eff_env,
+                    base_url=eff_url,
+                )
+
+        effective_req = request
+        if request.llm_setting_id and resolved_setting is not None:
+            effective_req = request.model_copy(
+                update={
+                    "model_base_url": request.model_base_url or resolved_setting.base_url,
+                    "api_key_env": request.api_key_env or resolved_setting.api_key_env,
+                    "model_id": request.model_id or resolved_setting.default_model,
+                }
+            )
+
+        effective, modified = build_effective_profile(base_profile, base_path, effective_req)
 
         profile_path = base_path
         temp_profile_path: Path | None = None
@@ -165,10 +199,29 @@ class RunLauncher:
 
         child_env = os.environ.copy()
         api_key_env = str((effective.get("model") or {}).get("api_key_env") or "").strip()
+        runtime = effective.get("runtime") or {}
+        model = effective.get("model") or {}
+        may_charge, charge_note = _charge_warning(
+            runtime.get("backend"), runtime.get("mode"), model.get("base_url")
+        )
+
         if request.api_key_value:
             if not api_key_env:
                 raise ValueError("Cannot inject API key: profile has no model.api_key_env configured.")
             child_env[api_key_env] = request.api_key_value
+        elif api_key_env:
+            resolved_key = (
+                resolved_setting.api_key
+                if resolved_setting and resolved_setting.api_key
+                else lookup_env_or_dotenv(self._settings.aries_root, api_key_env)
+            )
+            if resolved_key:
+                child_env[api_key_env] = resolved_key
+            elif may_charge:
+                raise ValueError(
+                    f"Missing credential: {api_key_env} is not configured in Settings, .env, or backend environment. "
+                    f"Add it in Settings or paste it in the API Key Override field."
+                )
 
         existing_runs = (
             {p.name for p in self._settings.runs_dir.iterdir() if p.is_dir()}
@@ -208,11 +261,14 @@ class RunLauncher:
         )
         worker.start()
 
-        runtime = effective.get("runtime") or {}
-        model = effective.get("model") or {}
-        may_charge, charge_note = _charge_warning(
-            runtime.get("backend"), runtime.get("mode"), model.get("base_url")
-        )
+        # Wait briefly for ARIES to emit run_id so the UI can navigate straight to the run page.
+        deadline = time.monotonic() + 1.5
+        while time.monotonic() < deadline:
+            with self._lock:
+                if job.run_id or job.finished_at is not None:
+                    break
+            time.sleep(0.05)
+
         return LaunchRunResponse(
             job_id=job_id,
             run_id=job.run_id,

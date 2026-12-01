@@ -195,6 +195,8 @@ export interface ProfileDescriptor {
   model_id: string | null;
   model_base_url: string | null;
   api_key_env: string | null;
+  api_key_configured: boolean;
+  api_key_source: string | null;
   may_incur_charges: boolean;
   charge_note: string;
   description: string;
@@ -202,6 +204,7 @@ export interface ProfileDescriptor {
 
 export interface LaunchRunRequest {
   profile_id: string;
+  llm_setting_id?: string;
   run_name?: string;
   harness_type?: string;
   benchmark_type?: string;
@@ -211,6 +214,45 @@ export interface LaunchRunRequest {
   api_key_env?: string;
   api_key_value?: string;
   concurrency?: number;
+}
+
+export interface LLMSetting {
+  id: string;
+  name: string;
+  base_url: string;
+  api_key_env: string;
+  default_model: string | null;
+  has_api_key: boolean;
+  api_key_masked: string | null;
+  is_default: boolean;
+  updated_at: string | null;
+}
+
+export interface LLMSettingUpsert {
+  name: string;
+  base_url: string;
+  api_key_env: string;
+  default_model?: string;
+  api_key?: string;
+  clear_api_key?: boolean;
+  is_default?: boolean;
+}
+
+export interface LLMTestRequest {
+  base_url: string;
+  api_key?: string;
+  default_model?: string;
+  setting_id?: string;
+}
+
+export interface LLMTestResponse {
+  ok: boolean;
+  category: string;
+  status_code: number | null;
+  latency_ms: number;
+  model_count: number;
+  model_found: boolean | null;
+  detail: string;
 }
 
 export interface LaunchRunResponse {

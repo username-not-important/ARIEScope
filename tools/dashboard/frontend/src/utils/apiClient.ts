@@ -4,6 +4,10 @@ import type {
   EvaluationDetail,
   LaunchRunRequest,
   LaunchRunResponse,
+  LLMSetting,
+  LLMSettingUpsert,
+  LLMTestRequest,
+  LLMTestResponse,
   ProfileDescriptor,
   ResourcePoint,
   ResourceSeriesResponse,
@@ -106,6 +110,64 @@ export const apiClient = {
   stopRun(jobOrRunId: string): Promise<ActiveJobStatus> {
     return fetchJson<ActiveJobStatus>(`/api/jobs/${encodeURIComponent(jobOrRunId)}/stop`, {
       method: "POST",
+    });
+  },
+
+  archiveRun(runId: string): Promise<{ run_id: string; action: string; detail: string }> {
+    return fetchJson(`/api/runs/${encodeURIComponent(runId)}/archive`, {
+      method: "POST",
+    });
+  },
+
+  deleteRun(runId: string): Promise<{ run_id: string; action: string; detail: string }> {
+    return fetchJson(`/api/runs/${encodeURIComponent(runId)}`, {
+      method: "DELETE",
+    });
+  },
+
+  listLLMSettings(): Promise<LLMSetting[]> {
+    return fetchJson<LLMSetting[]>("/api/settings/llm");
+  },
+
+  createLLMSetting(payload: LLMSettingUpsert): Promise<LLMSetting> {
+    return fetchJson<LLMSetting>("/api/settings/llm", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+  },
+
+  updateLLMSetting(id: string, payload: LLMSettingUpsert): Promise<LLMSetting> {
+    return fetchJson<LLMSetting>(`/api/settings/llm/${encodeURIComponent(id)}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+  },
+
+  setDefaultLLMSetting(id: string): Promise<LLMSetting> {
+    return fetchJson<LLMSetting>(`/api/settings/llm/${encodeURIComponent(id)}/default`, {
+      method: "POST",
+    });
+  },
+
+  deleteLLMSetting(id: string): Promise<{ id: string; deleted: boolean }> {
+    return fetchJson(`/api/settings/llm/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    });
+  },
+
+  testSavedLLMSetting(id: string): Promise<LLMTestResponse> {
+    return fetchJson<LLMTestResponse>(`/api/settings/llm/${encodeURIComponent(id)}/test`, {
+      method: "POST",
+    });
+  },
+
+  testLLMPayload(payload: LLMTestRequest): Promise<LLMTestResponse> {
+    return fetchJson<LLMTestResponse>("/api/settings/llm/test", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
     });
   },
 
